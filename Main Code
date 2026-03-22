@@ -1,0 +1,318 @@
+# -*- coding: utf-8 -*-
+"""
+Created on Sat Mar  7 18:05:22 2026
+
+@author: Antonin
+"""
+
+# -*- coding: utf-8 -*-
+"""
+Created on Mon Feb 23 18:09:27 2026
+
+@author: Antonin
+"""
+#Projet Python IA
+#Modèle de classification de la qualité des vin rouge en fonction de différents critères mesurables
+#23/02/2026
+
+#Importation des packages necessaires
+import kagglehub
+import csv
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+import numpy as np
+from sklearn import metrics
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+import matplotlib.pyplot as plt
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import cross_val_score
+
+#Fonction : Charge le fichier
+#Pas d'argument
+#Value : Renvoie une liste des lignes du fichier csv
+def chargement_data():
+    #Importe le fichier csv depuis kagglehub
+    path = kagglehub.dataset_download("uciml/red-wine-quality-cortez-et-al-2009")
+    
+    #Ouvre et lit le fichier csv
+    data =[]
+    with open(f"{path}\winequality-red.csv", newline='', encoding = "UTF-8") as csvfile:
+        reader = csv.reader(csvfile)
+        for row in reader :
+            data.append(row)
+    return(data)
+
+#Fonction : Affiche :
+    #data sous forme d'un tableau dans la console 
+    #le nombre de valeur dans la colonne 'Quality'
+    #la moyenne des valeur de la colonne 'Quality'
+    #les valeurs min et max de la colonne 'Quality'
+#Argument : 'data' doit être une liste, une liste de liste de préférence
+#Value : Affiche dans la console mais ne retourne rien
+def afficher_data(data):
+    #affiche la table de données avec des abréviations pour plus de lisibilité
+    short_columns = [
+    "fix_acid", "vol_acid", "cit_acid", "res_sugar",
+    "chlorides", "free_SO2", "tot_SO2", "density",
+    "pH", "sulphates", "alcohol", "quality"
+    ]
+    data[0] = short_columns
+    for row in data[:7]:
+        print("{:<12} {:<12} {:<12} {:<12} {:<12} {:<12} {:<12} {:<12} {:<12} {:<12} {:<12} {:<12}".format(*row))
+    print(f"...{len(data[8:])} lignes")
+    
+    listQuality = []
+    somme = 0
+    for elt in data[1:]:
+        listQuality.append(float(elt[11]))
+        somme += float(elt[11])
+    print(f"il y a {len(listQuality)} scores de qualité")
+    print(f"la qualité moyenne est {somme/len(listQuality)}")
+    print(f"min : {min(listQuality)}, max : {max(listQuality)}")
+    
+#Fonction : Définit les variables explicatives et la variable réponse. 
+#Sépare en données d'entraînement et de validation
+#Argument : data une liste de liste contenant les données nécessaires aux modèles
+#Value : Renvoie :
+    #X = liste des lignes des valeurs des variables explicatives
+    #y = liste des valeurs de la variable réponse
+    #X_train = Part de X utilisée pour l'entraînement des modèles
+    #X_test = Part de X utilisée pour la validation des modèles
+    #y_train = Part de y utilisée pour l'entraînement des modèles
+    #y_test = Part de y utilisée pour la validation des modèles
+def split_data(data):
+    X = [[float(value) for value in row[:-1]] for row in data[1:]]
+    y = [float(elt[-1]) for elt in data[1:]]
+    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size = 0.4, random_state=42, stratify=y) 
+    return(X, y, X_train, X_test, y_train, y_test)
+
+#Fonction : Affiche un histogramme de distribution des classes des Qualités
+#Argument : 'y' liste des valeurs de la colonne 'Quality'
+def histogramme_distribution(y):
+    plt.figure()
+    plt.hist(y, bins = 20)
+    plt.title("Distribution des qualités de vin dans le jeu de donnée")
+    plt.xlabel("Score de qualité des vins")
+    plt.ylabel("Nombre de vin")
+    plt.show()
+
+
+#Fonction : Affiche deux graphes :
+    #- les boîtes à moustache de chaque variable centrée et réduite
+    #- les boîtes à moustache induviduelle de chaque variable
+#Arguments : 'header' = liste des noms des variables,
+             #'X' = liste des lignes de valeurs des variables
+def boxplot_data(header, X):
+    variables = []
+    moyennes = []
+    ecart_type = []
+    for k in range(len(header)-1):
+        L = []
+        for elt in X:
+            L.append(elt[k])
+        variables.append(L)
+        moyennes.append(np.mean(L))
+        ecart_type.append(np.std(L))
+    var_red = []
+    for i in range(len(variables)):
+        var_red.append([(value-moyennes[i])/ecart_type[i] for value in variables[i]])
+    plt.figure()
+    plt.boxplot(var_red)
+    plt.xticks(range(1, len(var_red)+1), header[:-1], rotation = 45, ha = 'right')
+    plt.title("Boîtes à moustaches des variables centrées réduites")
+    plt.xlabel("Variables")
+    plt.show()
+    
+    #Visualisation des boxplots individuels de chaque variable
+    fig, axes = plt.subplots(3, 4, figsize=(12,8))
+    k=0
+    for i in range(3):
+        for j in range(4):
+            if k < len(variables):
+                axes[i, j].boxplot(variables[k])
+                axes[i, j].set_xticks([1], [f"{header[k]}"])
+                k+=1
+            else : 
+                axes[i, j].axis("off")
+    plt.show()
+
+#Fonction : Entraîne le modèle avec les données d'entraînement 
+#et calcule les mesures de validation
+#Arguments :
+    #- le modèle utilisé 'model'
+    #- les données d'entraînement des variables explicatives 'X_train'
+    #- les données d'entraînement de la variable réponse 'y_train'
+    #- les données de validation des variables explicatives 'X_test'
+    #- les données de validation de la variable réponse 'y_test'
+#Value : Renvoie un dictionnaire répertoriant : 
+    #- le modèle entraîné
+    #l'accuracy
+    #la précision
+    #le rappel
+    #le f1 score
+    #le rapport de classification
+    #la matrice de confusion
+def train_model(model, X_train, y_train, X_test, y_test):
+    model.fit(X_train, y_train)
+    y_pred = model.predict(X_test)
+    
+    if str(model) == "LinearRegression()":
+        y_pred = np.rint(y_pred).astype(int)
+    accuracy = metrics.accuracy_score(y_test, y_pred)
+    precision = metrics.precision_score(y_test, y_pred, average = "weighted", zero_division=0)
+    recall = metrics.recall_score(y_test, y_pred, average="weighted", zero_division=0)
+    f1score = metrics.f1_score(y_test, y_pred, average="weighted", zero_division=0)
+    report = metrics.classification_report(y_test, y_pred, zero_division=0)
+    matrice_confusion = metrics.confusion_matrix(y_test, y_pred)
+    return(
+        {"Modèle" : model,
+         "Accuracy" : accuracy,
+         "Précision" : precision,
+         "Recall" : recall,
+         "f1 score" : f1score,
+         "report" : report,
+         "confusion_matrix" : matrice_confusion}
+        )
+
+#Fonction : Effectue une validation croisée pour le modèle KNN
+#Arguments : liste des k voisins 'k_range', données d'entraînements 'X_train', 'y_train'
+#Value : Renvoie le nombre de voisin k dont le modèle a la meilleure accuracy
+def cross_validation(k_range, X_train, y_train):
+    scores = []
+    
+    for k in k_range:
+        knn = KNeighborsClassifier(n_neighbors=k)
+        score = cross_val_score(knn, X_train, y_train, cv = 5, scoring = 'accuracy')
+        scores.append(score.mean())
+        
+    plt.plot(k_range, scores)
+    plt.xlabel("Nombre de voisin k de KNN")
+    plt.ylabel("Valeur de l'accuracy du modèle KNN")
+    plt.title("Cross-validation")
+    plt.show()
+    
+    best_k = k_range[np.argmax(scores)]
+    print(f"Le nombre de voisin k dont le modèle knn a la meilleure accuracy est {best_k}")
+    return(best_k)
+
+#Fonction : Affiche un histogramme en barre comparant une mesure entre les modèles
+#Arguments : un dictionnaire 'results' répertoriant tous les résultats
+#d'entraînement en fonction de chaque modèle et la mesure à comparer
+def histo_metrics(results, metric):
+    listModel = []
+    listAccuracy = []
+    for model, value in results.items():
+        listModel.append(model)
+        listAccuracy.append(value[metric])
+    plt.figure()
+    plt.bar(listModel, listAccuracy)
+    plt.xticks(rotation=45, ha="right")
+    plt.title(f"Histogramme comparant les {metric} des modèles")
+    plt.ylabel(metric)
+    plt.show()
+    
+#Fonction : Affiche une figure comparant les matrices de confusion des modèles
+#Argument : Dictionnaire 'results' des résultats de chaque modèle
+def plot_conf_matrix(results):
+    listModel = []
+    CM = []
+    for model, metric in results.items():
+        listModel.append(model)
+        CM.append(metric['confusion_matrix'])
+        
+    fig, axes = plt.subplots(2, 3)
+    k=0
+    for i in range(2):
+        for j in range(3):
+            if k < len(CM):
+                cm = CM[k]
+                disp = metrics.ConfusionMatrixDisplay(cm,  display_labels=[3, 4, 5, 6, 7, 8])
+                disp.plot(ax = axes[i, j], colorbar=False)
+                axes[i, j].set_title(listModel[k])
+                
+                for text in disp.text_.ravel():
+                    text.set_fontsize(8)
+                    
+                k+=1
+            else :
+                axes[i, j].axis("off")
+    plt.tight_layout()
+    plt.show()
+
+#Fonction : Affiche un histogramme des importances des variables dans un modèle
+#Arguments :
+    #- Dictionnaire 'results' des résultats des modèles
+    #- le modèle 'model' dont on veut afficher les importances
+    #- la liste 'header' des noms des variables 
+def plot_importances(results, model, header):
+    importances = results[model]["Modèle"].feature_importances_
+    plt.figure()
+    plt.bar(range(len(importances)), importances)
+    plt.xticks(range(len(header[:-1])), header[:-1], rotation=45, ha="right")
+    plt.title("Histogramme des importances des variables dans le modèle")
+    plt.ylabel("Importances")
+    plt.show()
+            
+        
+#Fonction : Programme principal
+def main():
+    print("--------------------------------------------------")
+    print("Wine Quality Classification")
+    print("Packages nécessaires :")
+    print("pip install kagglehub scikit-learn numpy matplotlib")
+    print("--------------------------------------------------")
+    
+    vin = chargement_data()
+    
+    header = vin[0]
+    afficher_data(vin)
+    
+    X, y, X_train, X_test, y_train, y_test = split_data(vin)
+    
+    histogramme_distribution(y)
+    boxplot_data(header, X)  
+    
+    #Entraînement des modèles et stockage de leurs évaluation
+    results = {
+        "Linear_regression" : train_model(LinearRegression(), X_train, y_train, X_test, y_test),
+        "Logistic_regression" : train_model(LogisticRegression(max_iter=10000, random_state=42), X_train, y_train, X_test, y_test),
+        "Decision_tree" : train_model(DecisionTreeClassifier(random_state=42), X_train, y_train, X_test, y_test),
+        "Random_forest" : train_model(RandomForestClassifier(random_state=42), X_train, y_train, X_test, y_test)}
+    
+    #Exception sur le KNN, nous devons déterminer d'abord le nombre de voisins k le plus adapté.
+    k_range = [k for k in range(1, 26)]
+    k = cross_validation(k_range, X_train, y_train)
+    
+    results["KNN"] = train_model(KNeighborsClassifier(n_neighbors=k), X_train, y_train, X_test, y_test)
+    
+    #Comparaisons chiffrées des modèles
+    for model, metric in results.items():
+        print(f"\n====================={model}=====================")
+        print(f"Accuracy : {metric['Accuracy']}")
+        print(f"Precision : {metric['Précision']}")
+        print(f"Recall : {metric['Recall']}")
+        print(f"F1 score : {metric['f1 score']}")
+        print("\nClassification Report :")
+        print(metric['report'])
+        print("\nConfusion Matrix")
+        print(metric['confusion_matrix'])
+    
+    #Comparaisons visuelles des modèles
+    histo_metrics(results, "Accuracy")
+    histo_metrics(results, "Précision")
+    histo_metrics(results, "Recall")
+    histo_metrics(results, "f1 score")
+    plot_conf_matrix(results)
+    
+    #Visualisation des importances des variables en Random_forest
+    plot_importances(results, "Random_forest", header)
+
+    #Visualisation de la matrice de confusion de Random Forest
+    plt.figure()
+    disp = metrics.ConfusionMatrixDisplay(results["Random_forest"]["confusion_matrix"], display_labels=[3, 4, 5, 6, 7 ,8])
+    disp.plot()
+    plt.title("Matrice de confusion Random Forest")
+    plt.show()
+main()
